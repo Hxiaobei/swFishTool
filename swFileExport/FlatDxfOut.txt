@@ -1,0 +1,458 @@
+﻿#Region "子函数"
+    '钣金输出
+    Private Function DxfOut(ByRef Feat As Feature, ByRef Model As ModelDoc2, ByRef Spath As String, ByRef ModelPath As String) As Boolean
+        DxfOut = False
+        Dim Optin As Integer = 1
+        Feat.Select2(False, 0) : Model.EditUnsuppress2() '解压缩
+        If Feat.GetErrorCode2(Nothing) <> "0" Then Feat.Select2(False, 0) : Model.EditSuppress() : Exit Function
+        Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+
+        If SzmStr(7) = "1" Then
+            Optin = Optin + 8
+        End If
+        If SzmStr(8) = "1" Then
+            Optin = Optin + 4
+        End If
+
+        Feat.Select2(False, 0)
+        Model.ExportToDWG2(Spath & ".dxf", ModelPath, 1, True, Nothing, Nothing, False, Optin, Nothing)
+        Return True
+    End Function
+    Private Function DxfOut2(ByRef Feat As Feature, ByRef Model As ModelDoc2, ByRef Spath As String, ByRef ModelPath As String) As Boolean
+
+        Dim XDirection As Boolean = False '是否x轴翻转
+        Feat.Select2(False, 0) : Model.EditUnsuppress2() '解压缩
+
+        If Feat.GetErrorCode2(Nothing) <> "0" Then
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Return False
+        End If
+        MySwApp.RunCommand(167, "")
+
+        Dim SubFeat As Feature = Feat.GetFirstSubFeature
+        SubFeat.Select2(False, 0)
+
+        MySwApp.SetUserPreferenceToggle(8, False)
+        If SzmStr(8) = "1" Then
+            Model.UnblankSketch()
+        Else
+            Model.BlankSketch() '隐藏
+        End If
+        SubFeat = SubFeat.GetNextSubFeature
+        SubFeat.Select2(False, 0)
+        MySwApp.RunCommand(169, "")
+        Model.BlankSketch() '隐藏
+
+        Dim dataViews As String() = {"*当前"}
+        Dim Part As PartDoc = Model
+        Part.ExportToDWG2(Spath & ".dxf", ModelPath, 3, False, Nothing, XDirection, False, 0, dataViews)
+
+        If File.Exists(Spath & ".dxf") Then File.Delete(Spath & ".dxf")
+        File.Move(Spath & " (当前).dxf", Spath & ".dxf")
+
+        SubFeat = Feat.GetFirstSubFeature
+        SubFeat.Select2(False, 0)
+        Model.UnblankSketch() '显示
+        SubFeat = SubFeat.GetNextSubFeature
+        SubFeat.Select2(False, 0)
+        MySwApp.RunCommand(169, "")
+        Model.UnblankSketch() '显示
+        Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+        MySwApp.SetUserPreferenceToggle(8, True)
+        Return True
+
+    End Function
+    Private Function DxfOut3(ByRef Feat As Feature, ByRef Model As ModelDoc2, ByRef Spath As String, ByRef ModelPath As String) As Boolean
+        Feat.Select2(False, 0) : Model.EditUnsuppress2() '解压缩
+
+        If Feat.GetErrorCode2(Nothing) <> "0" Then
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Return False
+        End If
+
+        Dim swFlatPat As FlatPatternFeatureData = Feat.GetDefinition
+        Dim swFixFace As Face2
+        Try
+            swFixFace = Feat.GetDefinition.FixedFace2
+        Catch ex As Exception
+            Dim swFixEdge As Edge = Feat.GetDefinition.FixedFace2
+            Dim ObFace As Object = swFixEdge.GetTwoAdjacentFaces2
+            swFixFace = ObFace(0)
+        End Try
+
+        Dim Eity As Entity = swFixFace
+        Eity.Select4(False, Nothing)
+
+        Dim Part As PartDoc = Model
+        Part.ExportToDWG2(Spath & ".dxf", ModelPath, 2, False, Nothing, Nothing, False, 1, Nothing)
+
+        If File.Exists(Spath & ".dxf") Then File.Delete(Spath & ".dxf")
+        File.Move(Spath & " (Entity_0).dxf", Spath & ".dxf")
+        Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+        Return True
+    End Function
+    Private Function DxfOutD(ByRef Feat As Feature, ByRef Model As ModelDoc2, Prop() As String) As Boolean
+        Feat.Select2(False, 0) : Model.EditUnsuppress2() '解压缩
+        If Feat.GetErrorCode2(Nothing) <> "0" Then
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Return False
+        End If
+        Dim Spath As String = Model.GetPathName
+        'MySwApp.RunCommand(167, "")
+        Model.ActiveView.RollBy(0.001)
+        Dim SubFeat As Feature = Feat.GetFirstSubFeature
+        SubFeat.GetNextSubFeature.Select2(False, 0) : MySwApp.RunCommand(169, "")
+
+        Dim DraDoc As DrawingDoc = MySwApp.NewDocument(dllPath & "Sm.drwdot", 12, 0, 0)
+        Dim myView As View = DraDoc.CreateDrawViewFromModelView3(Spath, "", 0, 0, 0)
+        Dim Enty As Entity = Feat : myView.SelectEntity(Enty, False) : DraDoc.ChangeComponentLayer("钣金展开", True)
+        'DraDoc.SetupSheet6("图纸1", Nothing, Nothing, 1, 1, True, "", 0, 0, "", True, 0, 0, 0, 0, 0, 0)
+        Dim DraModel As ModelDoc2 = DraDoc
+        If SzmStr(8) = "1" Then
+            Dim Sketch As Sketch = SubFeat.GetSpecificFeature2
+            Dim OSketchSeg = Sketch.GetSketchSegments
+            If OSketchSeg Is Nothing Then GoTo Rx
+            DraModel.ClearSelection2(True) : DraDoc.SetCurrentLayer("折弯")
+            Dim Names As String = Model.GetTitle : Names = Left(Names, Len(Names) - 7)
+            For i = 0 To UBound(OSketchSeg)
+                Dim SketchSeg As SketchSegment = OSketchSeg(i)
+                Names = Strings.Replace(SketchSeg.GetName(), "直线", "Line") & "@" & SubFeat.Name & "@" & Names & "@" & myView.Name 'Line
+                DraModel.Extension.SelectByID2(Names, "EXTSKETCHSEGMENT", 0, 0, 0, True, 0, Nothing, 0)
+            Next i
+            DraModel.SketchManager.SketchUseEdge3(False, False)
+        End If
+        Enty = SubFeat : myView.SelectEntity(Enty, False) : DraDoc.BlankSketch()
+
+Rx:     Spath = Strings.Left(Spath, Len(Spath) - 7)
+        If Prop(0) <> "" Then
+            If Prop(0) = "默认" Then
+                Prop(0) = ""
+            Else
+                Prop(0) = "." & Prop(0)
+            End If
+        End If
+
+        Prop(2) = "-" & Prop(2) & "T"
+        If Prop(3) = "1" Then
+            Prop(3) = ""
+        Else
+            Prop(3) = "(数量" & Prop(3) & "件)"
+        End If
+        Spath = Spath & Prop(0) & Prop(4) & " " & Prop(1) & Prop(2) & Prop(3)
+        If SzmStr(10) = "1" Then
+            DraModel.SaveAs3(Spath & ".DWG", 0, 2)
+        Else
+            DraModel.SaveAs3(Spath & ".dxf", 0, 2)
+        End If
+
+        MySwApp.CloseDoc("")
+        Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+
+        Return True
+
+    End Function
+    Private Function DxfOutDll(ByRef Feat As Feature, ByRef Model As ModelDoc2, Prop() As String, ByRef DraDoc As DrawingDoc) As Boolean
+
+        Feat.Select2(False, 0) : Model.EditUnsuppress2() '解压缩
+        If Feat.GetErrorCode2(Nothing) <> "0" Then
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Return False
+        End If
+
+        'MySwApp.RunCommand(167, "")
+        Model.ActiveView.RollBy(0.001)
+        Dim SubFeat As Feature = Feat.GetFirstSubFeature
+        SubFeat.GetNextSubFeature.Select2(False, 0) : MySwApp.RunCommand(169, "")
+        Dim DraModel As ModelDoc2
+        Dim bRets As Boolean = False
+        If DraDoc Is Nothing Then bRets = True : DraDoc = MySwApp.NewDocument(dllPath & "Sm.drwdot", 12, 0, 0)
+
+        DraModel = DraDoc
+        MySwApp.ActivateDoc3(DraModel.GetTitle, False, 2, Nothing)
+
+
+        Dim myView As View = DraDoc.CreateDrawViewFromModelView3(Model.GetPathName, "", 0, 0, 0)
+        Dim Enty As Entity = Feat : myView.SelectEntity(Enty, False) : DraDoc.ChangeComponentLayer("钣金展开", True)
+
+        If bRet(2) = "1" Then
+            Dim Sketch As Sketch = SubFeat.GetSpecificFeature2
+            Dim OSketchSeg = Sketch.GetSketchSegments
+            If OSketchSeg Is Nothing Then GoTo Rx
+            DraModel.ClearSelection2(True) : DraDoc.SetCurrentLayer("折弯")
+            Dim Names As String = Model.GetTitle : Names = Left(Names, Len(Names) - 7)
+            For i = 0 To UBound(OSketchSeg)
+                Dim SketchSeg As SketchSegment = OSketchSeg(i)
+                Names = Strings.Replace(SketchSeg.GetName(), "直线", "Line") & "@" & SubFeat.Name & "@" & Names & "@" & myView.Name 'Line
+                DraModel.Extension.SelectByID2(Names, "EXTSKETCHSEGMENT", 0, 0, 0, True, 0, Nothing, 0)
+            Next i
+            DraModel.SketchManager.SketchUseEdge3(False, False)
+        End If
+        Enty = SubFeat : myView.SelectEntity(Enty, False) : DraDoc.BlankSketch()
+
+Rx:     Dim Spath As String = Model.GetTitle
+
+        Spath = Strings.Left(Spath, Len(Spath) - 7)
+        If Prop(0) <> "" Then
+            If Prop(0) = "默认" Then
+                Prop(0) = ""
+            Else
+                Prop(0) = "." & Prop(0)
+            End If
+        End If
+        Spath = Spath & Prop(0) & Prop(4)
+
+        If bRets = False Then
+            DraModel.Extension.SelectByID2(myView.Name, "DRAWINGVIEW", 0, 0, 0, False, 0, Nothing, 0)
+            myView.ReplaceViewWithSketch()
+            myView = DraDoc.ActiveDrawingView
+            myView.SetName2(Spath)
+            Dim Xb() As Double = myView.GetOutline
+
+            If Xo <> 0 Then
+                PitX = PitX + (Xb(2) - Xb(0)) / 2 + Xo + 0.125
+            End If
+            myView.Position = {PitX, Fio}
+            DraDoc.SetCurrentLayer("文字")
+            DraModel.FontUnits(6.5)
+            DraModel.FontFace("Txt")
+            Dim Note As Note = DraModel.InsertNote("NAME=" & Spath + Chr(13) + Chr(10) +
+                                                    "M=" & Prop(1) + Chr(13) + Chr(10) +
+                                                    "T=" & Prop(2) + Chr(13) + Chr(10) +
+                                                    "Q=" & Prop(3))
+            Note.Angle = 0
+            Note.SetBalloon(0, 0)
+            Note.LockPosition = False
+            Dim Annotation As Annotation = Note.GetAnnotation()
+            Annotation.SetLeader3(0, 0, False, False, False, False)
+            Annotation.SetPosition2(PitX, Fio, 0)
+            Annotation.LeaderLineStyle = 1
+            Dim outline() As Double = myView.GetOutline
+            Dim Pot() As Double = myView.Position
+
+            MySwApp.ActivateDoc3(Model.GetTitle, False, 1, Nothing)
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Iox = Iox + 1
+            Xo = (Xb(2) - Xb(0)) / 2
+            If Iox > 25 Then Iox = 0 : Fio = Fio - 2 : PitX = 2 : Xo = 0
+            Return True
+        Else
+
+            DraDoc.SetCurrentLayer("文字")
+            DraModel.FontUnits(6.5)
+            DraModel.FontFace("Txt")
+            Dim Note As Note = DraModel.InsertNote("NAME=" & Spath + Chr(13) + Chr(10) +
+                                                    "M=" & Prop(1) + Chr(13) + Chr(10) +
+                                                    "T=" & Prop(2) + Chr(13) + Chr(10) +
+                                                    "Q=" & Prop(3))
+            Note.Angle = 0
+            Note.SetBalloon(0, 0)
+            Note.LockPosition = False
+            Dim Annotation As Annotation = Note.GetAnnotation()
+            Annotation.SetLeader3(0, 0, False, False, False, False)
+            Annotation.SetPosition2(0, 0, 0)
+            Annotation.LeaderLineStyle = 1
+
+            Spath = Model.GetPathName
+            Spath = Strings.Left(Spath, Len(Spath) - 7) & Prop(0) & Prop(4)
+            If SzmStr(10) = "1" Then
+                DraModel.SaveAs3(Spath & ".DWG", 0, 2)
+            Else
+                DraModel.SaveAs3(Spath & ".dxf", 0, 2)
+            End If
+            MySwApp.CloseDoc("")
+            DraDoc = Nothing
+            Feat.Select2(False, 0) : Model.EditSuppress() '压缩
+            Return True
+        End If
+
+    End Function
+
+    '子特征系数检查
+    Private Function BendDf(ByRef Feat As Feature, ByRef Model As ModelDoc2, ByRef Thickess As Double) As String
+
+        BendDf = ""
+        Dim dea As Double
+        Try
+            dea = SzmStr(1)
+        Catch ex As Exception
+            dea = 0
+        End Try
+
+        Dim kc, ks, ki As Double
+        Dim OneBend As OneBendFeatureData
+        Dim SubFeat As Feature = Feat.GetFirstSubFeature
+
+        For i = 0 To UBound(Factor)
+            If Factor(i, 0) = 0 Then BendDf = "此厚度没有录入" : Exit Function
+            If Factor(i, 0) = Thickess Then
+                kc = 2 * (Factor(i, 0) + Factor(i, 1)) - 0.5 * PI * (Factor(i, 1) + Factor(i, 0) * Factor(i, 2))
+                ks = Factor(i, 4)
+                ki = Factor(i, 2)
+                Exit For
+            End If
+
+        Next
+
+        While Not SubFeat Is Nothing
+            If SubFeat.GetTypeName = "UiBend" Then
+
+                Dim vSuppStateArr As Object = SubFeat.IsSuppressed2(swInConfigurationOpts_e.swThisConfiguration, 0)
+                If vSuppStateArr(0) = True Then
+                    SubFeat.Select2(False, 0)
+                    Model.EditUnsuppress2()
+                End If
+
+                Dim FeatName As String = SubFeat.Name
+                If InStr(FeatName, "Derived") > 0 Then GoTo Ex
+
+                Dim Parents As Object = SubFeat.GetParents
+                Dim BendFeat As Feature
+
+                For Each BendFeat In Parents
+                    FeatName = BendFeat.GetTypeName
+                    If InStr(FeatName, "Bend") > 0 Then Exit For
+                Next
+
+                vSuppStateArr = BendFeat.IsSuppressed2(swInConfigurationOpts_e.swThisConfiguration, 0)
+                If vSuppStateArr(0) = True Then
+                    BendFeat.Select2(False, 0)
+                    Model.EditUnsuppress2()
+                End If
+                OneBend = BendFeat.GetDefinition
+                FeatName = BendFeat.Name & " "
+
+                If OneBend.BendAllowanceType = -1 Then
+
+                    Dim CustBend As CustomBendAllowance = OneBend.GetCustomBendAllowance
+
+                    Dim k(2) As Double
+                    k(0) = Math.Round(CustBend.BendDeduction * 1000, 2)
+                    k(1) = Math.Round(OneBend.BendAngle * 180 / PI, 1)
+                    k(2) = Math.Round(OneBend.BendRadius * 1000, 2)
+
+                    If k(2) / Thickess < 1.5 Or k(2) <> 90 Then
+                        If dea < Math.Abs(k(0) - kc) Then BendDf = FeatName & "系数错误" : Exit Function
+                    Else
+                        BendDf = FeatName & "折弯半径超出扣除范围"
+                        Exit Function
+                    End If
+
+                ElseIf OneBend.BendAllowanceType = 2 Then
+
+                    Dim k(1) As Double
+                    k(0) = Math.Round(OneBend.KFactor, 2)
+                    k(1) = Math.Round(OneBend.BendRadius * 1000, 2)
+
+
+                    If k(1) / Thickess < 1.5 Then
+                        If Math.Round(OneBend.BendAngle * 180 / PI, 1) <> 180 Then
+                            k(0) = 2 * (Thickess + k(1)) - 0.5 * PI * (k(1) + Thickess * k(0))
+                            If dea < Math.Abs(k(0) - kc) Then BendDf = FeatName & "系数错误" : Exit Function
+                        Else
+
+                            If k(0) <> ks And SzmStr(5) = "1" Then BendDf = FeatName & "系数错误" : Exit Function
+
+                        End If
+
+                    Else
+                        If ki <> k(0) Then BendDf = FeatName & "系数错误" : Exit Function
+                    End If
+
+                Else
+                    BendDf = FeatName & "系数类型不正确请检查"
+                    Exit Function
+
+                End If
+
+            End If
+Ex:         SubFeat = SubFeat.GetNextSubFeature
+        End While
+
+    End Function
+    '读取固定面颜色
+    Private Function GetFCr(FlatPatt As FlatPatternFeatureData, Model As ModelDoc2) As Boolean
+
+        GetFCr = True
+
+        Try
+            Dim FixedFace As Face2 = FlatPatt.FixedFace2
+            Dim Entity As Entity = FixedFace
+            Entity.Select4(False, Nothing)
+            Dim vFaceProp = FixedFace.MaterialPropertyValues
+
+            If vFaceProp Is Nothing Then
+                GetFCr = False : Exit Function
+            ElseIf vFaceProp(0) <> "0" And vFaceProp(1) <> "1" And vFaceProp(2) <> "1" Then
+                GetFCr = False : Exit Function
+            End If
+        Catch ex As Exception
+            GetFCr = True
+        End Try
+
+    End Function
+    '特征系数修改
+    Private Function BendAllowance(ByRef SheetMetal As SheetMetalFeatureData, ByRef Thickess As Double) As Boolean
+        Dim boole As Boolean = False
+        For i = 0 To UBound(Factor)
+            If Factor(i, 0) = 0 Then Exit Function
+            If Factor(i, 0) = Thickess Then
+                Dim PBendData As CustomBendAllowance = SheetMetal.GetCustomBendAllowance
+
+                If SzmStr(4) = "1" Then SheetMetal.BendRadius = Factor(i, 1) / 1000.0# : boole = True
+                If SzmStr(3) = "1" Then
+                    If PBendData.Type <> 3 Then PBendData.Type = 3 : boole = True
+                    If PBendData.BendDeduction <> Factor(i, 3) / 1000.0# Then PBendData.BendDeduction = Factor(i, 3) / 1000.0# : boole = True
+                    SheetMetal.SetCustomBendAllowance(PBendData)
+                    Return boole
+                Else
+                    If SheetMetal.KFactor <> Factor(i, 2) Then SheetMetal.KFactor = Factor(i, 2) : boole = True
+                    Return boole
+                End If
+
+                Exit For
+            End If
+        Next
+
+    End Function
+
+    Private Sub TraSubFeat(ByRef Feat As Feature)
+        Dim subFeat As Feature = Feat.GetFirstSubFeature
+        While IsNothing(subFeat) = False
+            TraSubFeat(subFeat)
+            subFeat = subFeat.GetNextSubFeature
+            subFeat.Select2(True, Nothing)
+        End While
+    End Sub
+
+    Private Function DellFCr(Fl As Feature, Model As ModelDoc2) As Boolean
+        Dim FlatPatt As FlatPatternFeatureData = Fl.GetDefinition
+        ' bRet = FlatPatt.AccessSelections(Model, Nothing)
+        Try
+            Dim FixedFace As Face2 = FlatPatt.FixedFace2
+            Dim vFaceProp As Object = FlatPatt.FixedFace2.MaterialPropertyValues
+            Dim Entity As Entity = FixedFace : Entity.Select4(False, Nothing)
+            Model.SelectedFaceProperties(RGB(0, 255, 255), 0, 0, 0, 0, 0, 0, True, "")
+        Catch ex As Exception
+            DellFCr = False
+        End Try
+        ' FlatPatt.ReleaseSelectionAccess()
+        Return True
+    End Function
+
+    Private Function AddFCr(Fl As Feature, Model As ModelDoc2) As Boolean
+
+        Dim FlatPatt As FlatPatternFeatureData = Fl.GetDefinition
+        ' bRet = FlatPatt.AccessSelections(Model, Nothing)
+        Try
+            Dim FixedFace As Face2 = FlatPatt.FixedFace2
+            Dim vFaceProp As Object = FlatPatt.FixedFace2.MaterialPropertyValues
+            Dim Entity As Entity = FixedFace : Entity.Select4(False, Nothing)
+            Model.SelectedFaceProperties(RGB(0, 255, 255), 0, 0, 0, 0, 0, 0, False, "")
+        Catch ex As Exception
+            AddFCr = False
+        End Try
+        ' FlatPatt.ReleaseSelectionAccess()
+        Return True
+    End Function
+
+#End Region
